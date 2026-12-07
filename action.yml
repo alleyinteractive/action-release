@@ -40,6 +40,10 @@ inputs:
     description: 'Specify whether to skip the npm install step.'
     required: false
     default: 'false'
+  release-notes:
+    description: 'Text to use as the release notes instead of the changelog or generated notes. Supports the {version}, {tag}, {changelog-anchor} and {changelog} placeholders.'
+    required: false
+    default: ''
   use-changelog-notes:
     description: 'Use notes from the CHANGELOG.md file (if found) instead of generating release notes.'
     required: false
@@ -409,6 +413,8 @@ runs:
       env:
         PREVIOUS_TAG_VERSION: '${{ steps.extract-previous-tag.outputs.value }}'
         DRAFT_RELEASE: '${{ inputs.draft }}'
+        PACKAGE_VERSION: '${{ steps.extract-version.outputs.value }}'
+        RELEASE_NOTES: ${{ inputs.release-notes }}
       run: |
         echo "USE_CHANGELOG_NOTES: $USE_CHANGELOG_NOTES"
         echo "PREVIOUS_TAG_VERSION: $PREVIOUS_TAG_VERSION"
@@ -433,7 +439,19 @@ runs:
           RELEASE_ARGS+=(--latest)
         fi
 
-        if [[ "$USE_CHANGELOG_NOTES" == "true" ]] && [[ -n "$CHANGELOG_CONTENTS" ]]; then
+        if [[ -n "$RELEASE_NOTES" ]]; then
+          # Quoted replacements keep "&" in the values literal (bash 5.2 patsub_replacement).
+          # {changelog} goes last so placeholders inside the changelog text are left alone.
+          RELEASE_NOTES="${RELEASE_NOTES//"{version}"/"$PACKAGE_VERSION"}"
+          RELEASE_NOTES="${RELEASE_NOTES//"{tag}"/"$VERSION_TAG"}"
+          RELEASE_NOTES="${RELEASE_NOTES//"{changelog-anchor}"/"${PACKAGE_VERSION//./}"}"
+          RELEASE_NOTES="${RELEASE_NOTES//"{changelog}"/"$CHANGELOG_CONTENTS"}"
+
+          printf '%s\n' "$RELEASE_NOTES" > /tmp/release-notes.md
+          cat /tmp/release-notes.md
+
+          RELEASE_ARGS+=(-F /tmp/release-notes.md)
+        elif [[ "$USE_CHANGELOG_NOTES" == "true" ]] && [[ -n "$CHANGELOG_CONTENTS" ]]; then
           printf '%s\n' "$CHANGELOG_CONTENTS" > /tmp/release-notes.md
           cat /tmp/release-notes.md
 

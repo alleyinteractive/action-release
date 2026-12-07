@@ -6,6 +6,7 @@ All notable changes to `action-release` will be documented in this file.
 
 - Create releases as drafts by default (`draft` now defaults to `true`).
 - Don't mark a release as the latest when its version is lower than the current latest release.
+- Add `release-notes` input to set the release notes from text, with `{version}`, `{tag}`, `{changelog-anchor}` and `{changelog}` placeholders.
 
 ## 0.8.0
 
