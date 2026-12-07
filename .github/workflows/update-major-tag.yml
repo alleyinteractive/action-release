@@ -1,0 +1,40 @@
+name: Update major version tag
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  update-major-tag:
+    name: Update major version tag
+    if: ${{ !github.event.release.prerelease }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Point the major tag at this release
+        shell: bash
+        env:
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          if ! [[ "$TAG_NAME" =~ ^v([0-9]+)\.[0-9]+\.[0-9]+$ ]]; then
+            echo "$TAG_NAME is not a vX.Y.Z tag, skipping."
+            exit 0
+          fi
+
+          MAJOR_TAG="v${BASH_REMATCH[1]}"
+          HIGHEST_TAG=$(git tag -l "${MAJOR_TAG}.*.*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+
+          if [[ "$HIGHEST_TAG" != "$TAG_NAME" ]]; then
+            echo "$TAG_NAME is older than $HIGHEST_TAG, leaving $MAJOR_TAG alone."
+            exit 0
+          fi
+
+          git tag -f "$MAJOR_TAG" "$TAG_NAME^{commit}"
+          git push -f origin "refs/tags/$MAJOR_TAG"
+          echo "Moved $MAJOR_TAG to $TAG_NAME."

@@ -2,7 +2,7 @@
 
 All notable changes to `action-release` will be documented in this file.
 
-## 0.9.0
+## 1.0.0
 
 - Create releases as drafts by default (`draft` now defaults to `true`).
 - Don't mark a release as the latest when its version is lower than the current latest release.

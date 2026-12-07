@@ -42,7 +42,7 @@ jobs:
     name: "Create Release"
     runs-on: ubuntu-latest
     steps:
-      - uses: alleyinteractive/action-release@develop
+      - uses: alleyinteractive/action-release@v1
 ```
 
 If your plugin directory name doesn't match the main plugin file name, specify the `plugin-file` input:
@@ -53,7 +53,7 @@ jobs:
     name: "Create Release"
     runs-on: ubuntu-latest
     steps:
-      - uses: alleyinteractive/action-release@develop
+      - uses: alleyinteractive/action-release@v1
         with:
           plugin-file: 'my-plugin.php'
 ```
