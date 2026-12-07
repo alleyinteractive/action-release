@@ -2,6 +2,10 @@
 
 All notable changes to `action-release` will be documented in this file.
 
+## Unreleased
+
+- Add `release-notes` input to set the release notes from text, with `{version}`, `{tag}`, `{changelog-anchor}` and `{changelog}` placeholders.
+
 ## 0.8.0
 
 - Fix issue with backticks being stripped from changelog notes due to GitHub Actions template processing.

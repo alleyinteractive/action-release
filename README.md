@@ -108,6 +108,24 @@ jobs:
 - Accepts a boolean string.
 - Defaults to `'false'`.
 
+### `release-notes`
+
+- Specify the text to use as the release notes, in place of the changelog or GitHub's generated notes.
+- Accepts a string, with these placeholders:
+  - `{version}`: the version being released (`1.2.0`).
+  - `{tag}`: the release's tag (`v1.2.0`).
+  - `{changelog-anchor}`: the version without dots (`120`), matching the anchor GitHub gives a `## 1.2.0` heading.
+  - `{changelog}`: the version's notes from `CHANGELOG.md`, or nothing if none are found. Requires `use-changelog-notes`.
+- Defaults to `''` (empty), which uses `use-changelog-notes` and then GitHub's generated notes.
+
+For example, to link to the changelog instead of copying it:
+
+```yaml
+- uses: alleyinteractive/action-release@develop
+  with:
+    release-notes: 'Please [see the changelog](https://github.com/${{ github.repository }}/blob/main/CHANGELOG.md#{changelog-anchor}) for details about this release.'
+```
+
 ### `use-changelog-notes`
 - Specify if the release notes should be generated from the changelog.
 - Accepts a boolean string.
