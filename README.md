@@ -4,7 +4,9 @@ Create built releases of a project based on the WordPress plugin `Version`
 header in your main plugin file and then falling back to the `version` property in
 either `composer.json` or `package.json`. When the version is updated in either
 file, the action will build the project, push a new tag up with the version, and
-create a release. Optionally, the release can be drafted or published.
+create a release. By default the release is created as a draft; set `draft` to
+`'false'` to publish it immediately. A release whose version is lower than the
+current latest release is not marked as the latest release.
 
 The most common use of this workflow is for WordPress plugins or other packages
 that require built assets (such as ones from Webpack or Gulp) to be included to
@@ -70,7 +72,7 @@ jobs:
 
 - Specify if the release should be drafted for a new release.
 - Accepts a boolean string
-- Defaults to `false`.
+- Defaults to `true`.
 
 ### `github-token`
 
