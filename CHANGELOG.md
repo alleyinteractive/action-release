@@ -2,6 +2,11 @@
 
 All notable changes to `action-release` will be documented in this file.
 
+## 1.0.0
+
+- Create releases as drafts by default (`draft` now defaults to `true`).
+- Don't mark a release as the latest when its version is lower than the current latest release.
+
 ## 0.8.0
 
 - Fix issue with backticks being stripped from changelog notes due to GitHub Actions template processing.

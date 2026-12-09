@@ -1,0 +1,15 @@
+name: Update major version tag
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  update-major-tag:
+    name: Update major version tag
+    runs-on: ubuntu-latest
+    steps:
+      - uses: alleyinteractive/action-update-major-tag@v1
