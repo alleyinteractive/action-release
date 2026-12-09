@@ -2,6 +2,10 @@
 
 All notable changes to `action-release` will be documented in this file.
 
+## 1.0.1
+
+- Add `release-notes` input to set the release notes from text, with `{version}`, `{tag}`, `{changelog-anchor}` and `{changelog}` placeholders.
+
 ## 1.0.0
 
 - Create releases as drafts by default (`draft` now defaults to `true`).
