@@ -426,7 +426,10 @@ runs:
         NEW_VERSION="${VERSION_TAG#v}"
         LATEST_VERSION="${LATEST_RELEASE_TAG#v}"
 
-        if [[ -n "$LATEST_VERSION" ]] && [[ "$(printf '%s\n%s\n' "$LATEST_VERSION" "$NEW_VERSION" | sort -V | tail -n 1)" != "$NEW_VERSION" ]]; then
+        if [[ "$NEW_VERSION" == *-* ]]; then
+          echo "$VERSION_TAG is a prerelease, not marking it as latest."
+          RELEASE_ARGS+=(--latest=false)
+        elif [[ -n "$LATEST_VERSION" ]] && [[ "$(printf '%s\n%s\n' "$LATEST_VERSION" "$NEW_VERSION" | sort -V | tail -n 1)" != "$NEW_VERSION" ]]; then
           echo "$VERSION_TAG is lower than the latest release $LATEST_RELEASE_TAG, not marking it as latest."
           RELEASE_ARGS+=(--latest=false)
         else
