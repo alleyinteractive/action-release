@@ -420,7 +420,14 @@ runs:
           RELEASE_ARGS+=(-d)
         fi
 
-        LATEST_RELEASE_TAG=$(gh release view --json tagName -q .tagName 2>/dev/null || echo "")
+        if ! LATEST_RELEASE_TAG=$(gh release view --json tagName -q .tagName 2>/tmp/latest-release-error.txt); then
+          if grep -q "release not found" /tmp/latest-release-error.txt; then
+            LATEST_RELEASE_TAG=""
+          else
+            cat /tmp/latest-release-error.txt >&2
+            exit 1
+          fi
+        fi
         echo "LATEST_RELEASE_TAG: $LATEST_RELEASE_TAG"
 
         NEW_VERSION="${VERSION_TAG#v}"
