@@ -9,7 +9,10 @@ setup() {
   cat > "$BATS_TEST_TMPDIR/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 if [[ "$1 $2" == "release view" ]]; then
-  [[ -n "$FAKE_LATEST_TAG" ]] || exit 1
+  if [[ -z "$FAKE_LATEST_TAG" ]]; then
+    echo "release not found" >&2
+    exit 1
+  fi
   echo "$FAKE_LATEST_TAG"
 elif [[ "$1 $2" == "release create" ]]; then
   shift 2
