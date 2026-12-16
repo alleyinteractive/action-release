@@ -8,6 +8,10 @@ inputs:
     description: 'Specify the command to run for build.'
     required: false
     default: 'npm run build'
+  built-branch:
+    description: "Specify whether to build the project and release it from a `-built` branch ('true') or release the pushed commit as is ('false'). Inferred from the project type when empty."
+    required: false
+    default: ''
   draft:
     description: 'Specify whether to create a draft release.'
     required: false
@@ -53,6 +57,11 @@ inputs:
     required: false
     default: ''
 
+outputs:
+  project-type:
+    description: 'The detected project type: wordpress-plugin, composer-library, github-action or unknown.'
+    value: ${{ steps.detect-project.outputs.type }}
+
 runs:
   using: 'composite'
   steps:
@@ -60,6 +69,14 @@ runs:
       with:
         fetch-depth: 0
         token: ${{ inputs.github-token || github.token }}
+
+    - name: Detect project type
+      shell: bash
+      id: detect-project
+      env:
+        BUILT_BRANCH_INPUT: '${{ inputs.built-branch }}'
+        PLUGIN_FILE: '${{ inputs.plugin-file }}'
+      run: bash "$GITHUB_ACTION_PATH/scripts/detect-project.sh"
 
     # Extract data about the project.
     # The format is:
@@ -76,66 +93,13 @@ runs:
       id: extract-version
       env:
         PLUGIN_FILE: '${{ inputs.plugin-file }}'
-      run: |
-        PACKAGE_VERSION=""
-        PLUGIN_NAME=$(basename $(pwd))
-
-        echo "Using Plugin Name: $PLUGIN_NAME"
-
-        extract-version() {
-          grep -E "Version:\s*[0-9]+\.[0-9]+\.[0-9]+" $1 | grep -Eo "[0-9]+\.[0-9]+\.[0-9]+" | head -1
-        }
-
-        if [ -n "$PLUGIN_FILE" ] && [ -f "$PLUGIN_FILE" ]; then
-          echo "Using specified plugin file: $PLUGIN_FILE"
-          PACKAGE_VERSION=$(extract-version "$PLUGIN_FILE")
-        elif [ -f "$PLUGIN_NAME.php" ]; then
-          PACKAGE_VERSION=$(extract-version "$PLUGIN_NAME.php")
-        elif [ -f "plugin.php" ]; then
-          PACKAGE_VERSION=$(extract-version "plugin.php")
-        fi
-
-        if [ -f composer.json ] && [ -z "$PACKAGE_VERSION" ]; then
-          PACKAGE_VERSION=$(cat composer.json | jq -r '.version')
-
-          if [ "$PACKAGE_VERSION" = "null" ]; then
-            PACKAGE_VERSION=""
-          fi
-        fi
-
-        if [ -f package.json ] && [ -z "$PACKAGE_VERSION" ]; then
-          PACKAGE_VERSION=$(cat package.json | jq -r '.version')
-
-          if [ "$PACKAGE_VERSION" = "null" ]; then
-            PACKAGE_VERSION=""
-          fi
-        fi
-
-        # Validate that we have a semver version number
-        if [ -n "$PACKAGE_VERSION" ]; then
-          if ! [[ "$PACKAGE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+ ]]; then
-            echo "Invalid version number: $PACKAGE_VERSION"
-            exit 1
-          fi
-        fi
-
-        # Ignore the version if it's 0.0.0
-        if [ "$PACKAGE_VERSION" = "0.0.0" ]; then
-          PACKAGE_VERSION=""
-        fi
-
-        echo "Package Version: $PACKAGE_VERSION"
-
-        if [ -z "$PACKAGE_VERSION" ]; then
-          echo "value=false" >> $GITHUB_OUTPUT
-        else
-          echo "value=$PACKAGE_VERSION" >> $GITHUB_OUTPUT
-        fi
+        PROJECT_TYPE: '${{ steps.detect-project.outputs.type }}'
+      run: bash "$GITHUB_ACTION_PATH/scripts/extract-version.sh"
 
     - name: Extract branch name
       shell: bash
       id: extract-branch
-      run: echo "value=${GITHUB_REF#refs/heads/}" >> $GITHUB_OUTPUT
+      run: echo "value=${GITHUB_REF#refs/heads/}" >> "$GITHUB_OUTPUT"
 
     - name: Check if this is a built branch
       id: extract-is-built-branch
@@ -144,9 +108,9 @@ runs:
         CURRENT_BRANCH: '${{ steps.extract-branch.outputs.value }}'
       run: |
         if [[ "$CURRENT_BRANCH" =~ -built$ ]]; then
-          echo "value=true" >> $GITHUB_OUTPUT
+          echo "value=true" >> "$GITHUB_OUTPUT"
         else
-          echo "value=false" >> $GITHUB_OUTPUT
+          echo "value=false" >> "$GITHUB_OUTPUT"
         fi
 
     - name: Compile the tag name from the version
@@ -155,7 +119,7 @@ runs:
       if: steps.extract-version.outputs.value != 'false'
       env:
         PACKAGE_VERSION: '${{ steps.extract-version.outputs.value }}'
-      run: echo "value=v${PACKAGE_VERSION}" >> $GITHUB_OUTPUT
+      run: echo "value=v${PACKAGE_VERSION}" >> "$GITHUB_OUTPUT"
 
     - name: Check if the version already exists as a tag
       id: extract-tag-exists
@@ -165,9 +129,9 @@ runs:
         TAG_NAME: '${{ steps.extract-tag-name.outputs.value }}'
       run: |
         if [ -z "$(git tag -l "$TAG_NAME")" ]; then
-          echo "value=false" >> $GITHUB_OUTPUT
+          echo "value=false" >> "$GITHUB_OUTPUT"
         else
-          echo "value=true" >> $GITHUB_OUTPUT
+          echo "value=true" >> "$GITHUB_OUTPUT"
         fi
 
     - name: Extract previous tag version
@@ -176,20 +140,20 @@ runs:
       if: steps.extract-tag-exists.outputs.value == 'false' && steps.extract-version.outputs.value != 'false'
       run: |
         # Get the release tag for comparison
-        PREVIOUS_TAG=$(git describe --tags $(git rev-list --tags --max-count=1) 2>/dev/null || echo "")
+        PREVIOUS_TAG=$(git describe --tags "$(git rev-list --tags --max-count=1)" 2>/dev/null || echo "")
 
         # If there is no previous tag, then we can't compare
         if [ -z "$PREVIOUS_TAG" ]; then
-          echo "value=false" >> $GITHUB_OUTPUT
+          echo "value=false" >> "$GITHUB_OUTPUT"
         else
-          echo "value=$PREVIOUS_TAG" >> $GITHUB_OUTPUT
+          echo "value=$PREVIOUS_TAG" >> "$GITHUB_OUTPUT"
         fi
 
     - name: Check if the project has front-end assets
       shell: bash
       id: extract-has-node-assets
       run: |
-        [[ -f package.json ]] && echo "value=true" >> $GITHUB_OUTPUT || echo "value=false" >> $GITHUB_OUTPUT
+        [[ -f package.json ]] && echo "value=true" >> "$GITHUB_OUTPUT" || echo "value=false" >> "$GITHUB_OUTPUT"
 
     - name: Extract PHP version from composer.json
       shell: bash
@@ -197,57 +161,16 @@ runs:
       env:
         DEFAULT_PHP_VERSION: '8.2'
         PHP_VERSION: '${{ inputs.php-version }}'
-      run: |
-        if [[ -z "$PHP_VERSION" ]]; then
-          PHP_VERSION="$DEFAULT_PHP_VERSION"
-
-          if [ -f composer.json ]; then
-            PHP_REQUIREMENT=$(cat composer.json | jq -r '.require.php // empty' 2>/dev/null || echo "")
-
-            PHP_VERSION=$(echo "$PHP_REQUIREMENT" | sed 's/^\^//')
-            PHP_VERSION=$(echo "$PHP_VERSION" | sed 's/^\(\^\|>=\)//')
-          else
-            echo "No composer.json found, using input default: $PHP_VERSION"
-          fi
-
-          if [[ -z "$PHP_VERSION" ]]; then
-            echo "Falling back to default PHP version: $DEFAULT_PHP_VERSION"
-            PHP_VERSION="$DEFAULT_PHP_VERSION"
-          else
-            echo "Using inferred PHP version: $PHP_VERSION"
-          fi
-        else
-          echo "Using inputted PHP version: $PHP_VERSION"
-        fi
-
-        echo "value=$PHP_VERSION" >> $GITHUB_OUTPUT
+      run: bash "$GITHUB_ACTION_PATH/scripts/extract-php-version.sh"
 
     - name: Extract Node version from package.json
-      if: steps.extract-has-node-assets.outputs.value == 'true' && inputs.skip-npm-install != 'true'
+      if: steps.detect-project.outputs.built-branch == 'true' && steps.extract-has-node-assets.outputs.value == 'true' && inputs.skip-npm-install != 'true'
       id: extract-node-version
       shell: bash
       env:
         DEFAULT_NODE_VERSION: 'lts/*'
         NODE_VERSION: '${{ inputs.node-version  }}'
-      run: |
-        if [ -z "$NODE_VERSION" ]; then
-          NODE_VERSION="$DEFAULT_NODE_VERSION"
-
-          if [ -f package.json ]; then
-            NODE_VERSION=$(cat package.json | jq -r '.engines.node // empty' 2>/dev/null || echo "")
-
-            if [[ -z "$NODE_VERSION" ]]; then
-              echo "Unable to find node version, falling back to default version: $DEFAULT_NODE_VERSION"
-              NODE_VERSION="$DEFAULT_NODE_VERSION"
-            else
-              echo "Using Node version from package.json: $NODE_VERSION"
-            fi
-          fi
-        else
-          echo "Using inputted Node version: $NODE_VERSION"
-        fi
-
-        echo "value=$NODE_VERSION" >> $GITHUB_OUTPUT
+      run: bash "$GITHUB_ACTION_PATH/scripts/extract-node-version.sh"
 
     - name: Parse the changelog
       if: inputs.use-changelog-notes == 'true' && steps.extract-version.outputs.value != 'false'
@@ -263,32 +186,7 @@ runs:
       env:
         PACKAGE_VERSION: '${{ steps.extract-version.outputs.value }}'
         PARSE_CHANGELOG_RESULT: ${{ steps.parse-changelog.outputs.result }}
-      run: |
-        if [ ! -f CHANGELOG.md ]; then
-          echo "🚨 CHANGELOG.md file not found. Skipping changelog extraction."
-          exit 0
-        fi
-
-        echo "Using changelog notes for version $PACKAGE_VERSION"
-        echo "Parsed changelog notes: (JSON length: ${#PARSE_CHANGELOG_RESULT} characters)"
-
-        # Save the raw JSON to a file. printf '%s' writes the value verbatim
-        # with no escape-sequence processing.
-        printf '%s' "$PARSE_CHANGELOG_RESULT" > /tmp/changelog_raw.json
-
-        CHANGELOG_CONTENTS=$(jq -r '.[0].contents // empty' /tmp/changelog_raw.json)
-        echo "Changelog contents: (content length: ${#CHANGELOG_CONTENTS} characters)"
-
-        if [[ -z "$CHANGELOG_CONTENTS" ]]; then
-          echo "🚨 No changelog contents found. Exiting."
-          exit 1
-        fi
-
-        # Save the extracted content to a file to preserve special characters
-        printf '%s\n' "$CHANGELOG_CONTENTS" > /tmp/changelog_content.txt
-
-        # Set a simple flag in GITHUB_OUTPUT
-        echo "value=success" >> $GITHUB_OUTPUT
+      run: bash "$GITHUB_ACTION_PATH/scripts/extract-changelog-notes.sh"
 
     - name: Set environment variables
       shell: bash
@@ -302,48 +200,10 @@ runs:
         CURRENT_BRANCH: '${{ steps.extract-branch.outputs.value }}'
         TAG_NAME: '${{ steps.extract-tag-name.outputs.value }}'
         CHANGELOG_EXTRACT_RESULT: '${{ steps.extract-changelog-notes.outputs.value }}'
-      run: |
-        echo "GITHUB_TOKEN=$([ -n "$INPUT_GITHUB_TOKEN" ] && echo "$INPUT_GITHUB_TOKEN" || echo "$DEFAULT_GITHUB_TOKEN")" >> $GITHUB_ENV
-        echo "SKIP_BUILD=$([ "$INPUT_SKIP_BUILD" = "true" ] && echo "true" || echo "false")" >> $GITHUB_ENV
-        echo "SKIP_COMPOSER_INSTALL=$([ "$INPUT_SKIP_COMPOSER_INSTALL" = "true" ] && echo "true" || echo "false")" >> $GITHUB_ENV
-        echo "SKIP_NPM_INSTALL=$([ "$INPUT_SKIP_NPM_INSTALL" = "true" ] && echo "true" || echo "false")" >> $GITHUB_ENV
-        echo "BUILT_BRANCH=${CURRENT_BRANCH}-built" >> $GITHUB_ENV
-        echo "VERSION_TAG=$([ -n "$TAG_NAME" ] && echo "$TAG_NAME" || echo "false")" >> $GITHUB_ENV
-
-        # Read changelog contents from file to preserve special characters like backticks
-        if [[ "$INPUT_USE_CHANGELOG_NOTES" == "true" && "$CHANGELOG_EXTRACT_RESULT" == "success" ]]; then
-          if [ -f /tmp/changelog_content.txt ]; then
-            CHANGELOG_CONTENTS=$(cat /tmp/changelog_content.txt)
-
-            if [[ -n "$CHANGELOG_CONTENTS" ]]; then
-              echo "USE_CHANGELOG_NOTES=true" >> $GITHUB_ENV
-
-              # Use a random heredoc delimiter so changelog content can never
-              # contain the delimiter line and break out of the value.
-              DELIMITER="CHANGELOG_EOF_$(openssl rand -hex 8 2>/dev/null || date +%s%N)"
-              {
-                echo "CHANGELOG_CONTENTS<<${DELIMITER}"
-                echo "$CHANGELOG_CONTENTS"
-                echo "${DELIMITER}"
-              } >> $GITHUB_ENV
-            else
-              echo "USE_CHANGELOG_NOTES=false" >> $GITHUB_ENV
-              echo "CHANGELOG_CONTENTS=" >> $GITHUB_ENV
-            fi
-
-            # Clean up temporary files
-            rm -f /tmp/changelog_raw.json /tmp/changelog_content.txt
-          else
-            echo "USE_CHANGELOG_NOTES=false" >> $GITHUB_ENV
-            echo "CHANGELOG_CONTENTS=" >> $GITHUB_ENV
-          fi
-        else
-          echo "USE_CHANGELOG_NOTES=false" >> $GITHUB_ENV
-          echo "CHANGELOG_CONTENTS=" >> $GITHUB_ENV
-        fi
+      run: bash "$GITHUB_ACTION_PATH/scripts/set-environment.sh"
 
     - name: Composer Install
-      if: inputs.skip-composer-install != 'true'
+      if: steps.detect-project.outputs.built-branch == 'true' && inputs.skip-composer-install != 'true'
       uses: alleyinteractive/action-test-php@develop
       with:
         install-command: 'composer install --prefer-dist --no-interaction --no-progress --no-dev --optimize-autoloader'
@@ -365,7 +225,7 @@ runs:
 
     - name: NPM Install and Build
       uses: alleyinteractive/action-test-node@develop
-      if: steps.extract-has-node-assets.outputs.value == 'true' && inputs.skip-npm-install != 'true'
+      if: steps.detect-project.outputs.built-branch == 'true' && steps.extract-has-node-assets.outputs.value == 'true' && inputs.skip-npm-install != 'true'
       with:
         build-command: '${{ inputs.build-command }}'
         node-version: '${{ steps.extract-node-version.outputs.value }}'
@@ -373,39 +233,12 @@ runs:
         skip-test: 'true'
 
     - name: Push to ${{ steps.extract-branch.outputs.value }}-built branch
-      if: steps.extract-is-built-branch.outputs.value == 'false' && steps.extract-branch.outputs.value != 'false' && github.repository != 'alleyinteractive/create-wordpress-plugin'
+      if: steps.detect-project.outputs.built-branch == 'true' && steps.extract-is-built-branch.outputs.value == 'false' && steps.extract-branch.outputs.value != 'false' && github.repository != 'alleyinteractive/create-wordpress-plugin'
       shell: bash
       env:
         CURRENT_BRANCH: '${{ steps.extract-branch.outputs.value }}'
         CREATING_RELEASE: ${{ steps.extract-version.outputs.value != 'false' && steps.extract-tag-exists.outputs.value == 'false' && 'true' }}
-      run: |
-        git config --global user.email "$GITHUB_ACTOR@users.noreply.github.com"
-        git config --global user.name "$GITHUB_ACTOR"
-
-        rm -rf docker_tag output.log
-
-        # Clear out the .gitignore file if .deployignore exists
-        if [[ -f "$GITHUB_WORKSPACE/.deployignore" ]]; then
-          echo "Replacing .gitignore with .deployignore"
-          mv .deployignore .gitignore
-          git ls-files -i -c --exclude-standard . | xargs git rm --cached
-        elif [[ -f "$GITHUB_WORKSPACE/.distignore" ]]; then
-          echo "Replacing .gitignore with .distignore"
-          mv .distignore .gitignore
-          git ls-files -i -c --exclude-standard . | xargs git rm --cached
-        fi
-
-        git checkout -b "$BUILT_BRANCH"
-
-        git add -A
-
-        if [[ $CREATING_RELEASE == "true" ]]; then
-          git commit -m "Built changes for $VERSION_TAG from $CURRENT_BRANCH $GITHUB_SHA"
-        else
-          git commit -m "Built changes from $CURRENT_BRANCH $GITHUB_SHA"
-        fi
-
-        git push --force -u origin "${BUILT_BRANCH}"
+      run: bash "$GITHUB_ACTION_PATH/scripts/push-built-branch.sh"
 
     - name: Create release for built branch
       id: create-release
@@ -416,63 +249,5 @@ runs:
         DRAFT_RELEASE: '${{ inputs.draft }}'
         PACKAGE_VERSION: '${{ steps.extract-version.outputs.value }}'
         RELEASE_NOTES: ${{ inputs.release-notes }}
-      run: |
-        echo "USE_CHANGELOG_NOTES: $USE_CHANGELOG_NOTES"
-        echo "PREVIOUS_TAG_VERSION: $PREVIOUS_TAG_VERSION"
-        echo "DRAFT_RELEASE: $DRAFT_RELEASE"
-
-        RELEASE_ARGS=("$VERSION_TAG" --target "$BUILT_BRANCH" -t "$VERSION_TAG")
-
-        if [[ "$DRAFT_RELEASE" == "true" ]]; then
-          RELEASE_ARGS+=(-d)
-        fi
-
-        if ! LATEST_RELEASE_TAG=$(gh release view --json tagName -q .tagName 2>/tmp/latest-release-error.txt); then
-          if grep -q "release not found" /tmp/latest-release-error.txt; then
-            LATEST_RELEASE_TAG=""
-          else
-            cat /tmp/latest-release-error.txt >&2
-            exit 1
-          fi
-        fi
-        echo "LATEST_RELEASE_TAG: $LATEST_RELEASE_TAG"
-
-        NEW_VERSION="${VERSION_TAG#v}"
-        LATEST_VERSION="${LATEST_RELEASE_TAG#v}"
-
-        if [[ "$NEW_VERSION" == *-* ]]; then
-          echo "$VERSION_TAG is a prerelease, not marking it as latest."
-          RELEASE_ARGS+=(--latest=false)
-        elif [[ -n "$LATEST_VERSION" ]] && [[ "$(printf '%s\n%s\n' "$LATEST_VERSION" "$NEW_VERSION" | sort -V | tail -n 1)" != "$NEW_VERSION" ]]; then
-          echo "$VERSION_TAG is lower than the latest release $LATEST_RELEASE_TAG, not marking it as latest."
-          RELEASE_ARGS+=(--latest=false)
-        else
-          RELEASE_ARGS+=(--latest)
-        fi
-
-        if [[ -n "$RELEASE_NOTES" ]]; then
-          # Quoted replacements keep "&" in the values literal (bash 5.2 patsub_replacement).
-          # {changelog} goes last so placeholders inside the changelog text are left alone.
-          RELEASE_NOTES="${RELEASE_NOTES//"{version}"/"$PACKAGE_VERSION"}"
-          RELEASE_NOTES="${RELEASE_NOTES//"{tag}"/"$VERSION_TAG"}"
-          RELEASE_NOTES="${RELEASE_NOTES//"{changelog-anchor}"/"${PACKAGE_VERSION//./}"}"
-          RELEASE_NOTES="${RELEASE_NOTES//"{changelog}"/"$CHANGELOG_CONTENTS"}"
-
-          printf '%s\n' "$RELEASE_NOTES" > /tmp/release-notes.md
-          cat /tmp/release-notes.md
-
-          RELEASE_ARGS+=(-F /tmp/release-notes.md)
-        elif [[ "$USE_CHANGELOG_NOTES" == "true" ]] && [[ -n "$CHANGELOG_CONTENTS" ]]; then
-          printf '%s\n' "$CHANGELOG_CONTENTS" > /tmp/release-notes.md
-          cat /tmp/release-notes.md
-
-          RELEASE_ARGS+=(-F /tmp/release-notes.md)
-        else
-          RELEASE_ARGS+=(--generate-notes)
-
-          if [[ -n "$PREVIOUS_TAG_VERSION" && "$PREVIOUS_TAG_VERSION" != "false" ]]; then
-            RELEASE_ARGS+=(--notes-start-tag "$PREVIOUS_TAG_VERSION")
-          fi
-        fi
-
-        gh release create "${RELEASE_ARGS[@]}"
+        USE_BUILT_BRANCH: '${{ steps.detect-project.outputs.built-branch }}'
+      run: bash "$GITHUB_ACTION_PATH/scripts/create-release.sh"

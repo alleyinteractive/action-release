@@ -1,6 +1,7 @@
 # action-release
 
-Create built releases of a project based on the WordPress plugin `Version`
+Create releases of WordPress plugins, Composer libraries and GitHub Actions.
+Plugins get built releases based on the WordPress plugin `Version`
 header in your main plugin file and then falling back to the `version` property in
 either `composer.json` or `package.json`. When the version is updated in either
 file, the action will build the project, push a new tag up with the version, and
@@ -19,6 +20,26 @@ then create a release with the built assets. If the plugin's version was not
 incremented, the action will still push the latest changes to the `*-built`
 branch but will not create a release. This allows for a single workflow to
 create a built version of a branch as well as a built release.
+
+## Project types
+
+The action detects the type of project it runs in and picks a release flow to match. The first match wins:
+
+| Project type | Detected by | Release flow |
+| --- | --- | --- |
+| `github-action` | An `action.yml` or `action.yaml` file | Source |
+| `wordpress-plugin` | A `composer.json` `type` of `wordpress-plugin` | Built |
+| `composer-library` | Any other `composer.json` `type`, except `project` and other `wordpress-*` types | Source |
+| `wordpress-plugin` | A `Plugin Name:` header in the `plugin-file`, `<directory-name>.php` or `plugin.php` file | Built |
+| `composer-library` | A `composer.json` with no `type` | Source |
+| `unknown` | Anything else | Built |
+
+- **Built:** installs Composer and npm dependencies, runs the build, pushes the result to the `*-built` branch and creates the release from that branch.
+- **Source:** skips the install and build, creates no `*-built` branch, and creates the release from the pushed commit.
+
+Set the `built-branch` input to override the flow. The detected type is printed in the logs and set as the `project-type` output.
+
+Composer libraries and GitHub Actions that have no version in `composer.json` or `package.json` take their version from the first released heading in `CHANGELOG.md` (`## 1.2.0`, `## v1.2.0` or `## [1.2.0] - 2026-01-01`). Add the heading for the new version to release it.
 
 ## Usage
 
@@ -58,6 +79,25 @@ jobs:
           plugin-file: 'my-plugin.php'
 ```
 
+For a Composer library or a GitHub Action, run it on the branch you release from:
+
+```yaml
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: "Create Release"
+    runs-on: ubuntu-latest
+    steps:
+      - uses: alleyinteractive/action-release@v1
+```
+
 ## Inputs
 
 > Specify using `with` keyword.
@@ -67,6 +107,12 @@ jobs:
 - Specify the command to run for build.
 - Accepts a string.
 - Defaults to `'npm run build'`.
+
+### `built-branch`
+
+- Specify whether to build the project and release it from the `*-built` branch (`'true'`) or release the pushed commit as is (`'false'`).
+- Accepts a boolean string.
+- Defaults to `''` (empty), which infers it from the project type.
 
 ### `draft`
 
@@ -139,6 +185,16 @@ For example, to link to the changelog instead of copying it:
 - Accepts a string (e.g., `'my-plugin.php'`).
 - Defaults to `''` (empty). When not specified, the action will look for `<directory-name>.php` first, then fall back to `plugin.php`.
 - Useful when your plugin directory name doesn't match the main plugin file name.
+
+## Outputs
+
+### `project-type`
+
+- The detected project type: `wordpress-plugin`, `composer-library`, `github-action` or `unknown`.
+
+## Development
+
+The logic for each step lives in `scripts/`, which `action.yml` runs. CI runs [ShellCheck](https://www.shellcheck.net/) on those scripts and on the inline steps left in `action.yml`, and runs the [Bats](https://github.com/bats-core/bats-core) tests in `tests/`. Locally, run `shellcheck scripts/*.sh` and `bats tests`.
 
 ## Changelog
 

@@ -10,6 +10,25 @@ permissions:
   contents: read
 
 jobs:
+  shellcheck:
+    name: ShellCheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the scripts
+        run: shellcheck scripts/*.sh
+
+      - name: Check the inline steps in action.yml
+        run: |
+          count=$(yq '[.runs.steps[] | select(has("run"))] | length' action.yml)
+
+          for i in $(seq 0 $((count - 1))); do
+            name=$(yq "[.runs.steps[] | select(has(\"run\"))][$i].name" action.yml)
+            echo "Checking: $name"
+            yq "[.runs.steps[] | select(has(\"run\"))][$i].run" action.yml | shellcheck --shell=bash -
+          done
+
   bats:
     name: Bats
     runs-on: ubuntu-latest
