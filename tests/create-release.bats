@@ -34,6 +34,8 @@ EOF
   export VERSION_TAG="v1.2.0"
   export PACKAGE_VERSION="1.2.0"
   export BUILT_BRANCH="main-built"
+  export USE_BUILT_BRANCH="true"
+  export GITHUB_SHA="abc123"
   export DRAFT_RELEASE="true"
   export PREVIOUS_TAG_VERSION="false"
   export USE_CHANGELOG_NOTES="false"
@@ -81,6 +83,13 @@ assert_arg_pair() {
   [ "$(head -n 1 "$GH_ARGS_FILE")" = "v1.2.0" ]
   assert_arg_pair --target main-built
   assert_arg_pair -t v1.2.0
+}
+
+@test "creates the release for the tag on the pushed commit without a built branch" {
+  USE_BUILT_BRANCH="false" create_release
+
+  assert_arg_pair --target abc123
+  refute_arg main-built
 }
 
 @test "creates a draft release when draft is true" {

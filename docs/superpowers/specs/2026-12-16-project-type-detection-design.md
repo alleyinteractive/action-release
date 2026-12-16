@@ -38,7 +38,7 @@ First match wins:
 
 1. `action.yml` or `action.yaml` at the root → `github-action`.
 2. `composer.json` with `type: wordpress-plugin` → `wordpress-plugin`.
-3. `composer.json` with any other non-empty `type` except `project` (`library`, `wp-cli-package`, `composer-plugin`, `phpcodesniffer-standard`, …) → `composer-library`. An explicit type beats a stray PHP file (wp-concurrent-remote-requests is a library with a `plugin.php`).
+3. `composer.json` with any other non-empty `type` except `project` and other `wordpress-*` types (`library`, `wp-cli-package`, `composer-plugin`, `phpcodesniffer-standard`, …) → `composer-library`. An explicit type beats a stray PHP file (wp-concurrent-remote-requests is a library with a `plugin.php`).
 4. A `Plugin Name:` header in the `plugin-file` input, `<dir>.php` or `plugin.php` → `wordpress-plugin`. Catches old plugins whose `composer.json` has no type, or that have no `composer.json`.
 5. `composer.json` with no `type` (Composer's default is `library`) → `composer-library`.
 6. Otherwise → `unknown`.
@@ -46,6 +46,8 @@ First match wins:
 Flow: `wordpress-plugin` and `unknown` are built; `github-action` and `composer-library` are source. A non-empty `built-branch` input (`'true'`/`'false'`) overrides this.
 
 Outputs: `type` and `built-branch` (`true`/`false`). The action exposes `type` as a new action output, `project-type`.
+
+The step prints the type, the flow and whether it was inferred or set by the input in a box in the logs, so it's easy to spot.
 
 ### Version
 

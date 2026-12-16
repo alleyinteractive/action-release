@@ -2,6 +2,13 @@
 
 All notable changes to `action-release` will be documented in this file.
 
+## 1.1.0
+
+- Detect the project type (WordPress plugin, Composer library or GitHub Action) and print it in the logs.
+- Release Composer libraries and GitHub Actions from the pushed commit, without installing, building or pushing a `*-built` branch.
+- Read the version of a Composer library or GitHub Action from `CHANGELOG.md` when it has none in `composer.json` or `package.json`.
+- Add the `built-branch` input to override the inferred release flow, and the `project-type` output.
+
 ## 1.0.1
 
 - Add `release-notes` input to set the release notes from text, with `{version}`, `{tag}`, `{changelog-anchor}` and `{changelog}` placeholders.

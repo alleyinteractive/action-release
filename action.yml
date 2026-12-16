@@ -8,6 +8,10 @@ inputs:
     description: 'Specify the command to run for build.'
     required: false
     default: 'npm run build'
+  built-branch:
+    description: "Specify whether to build the project and release it from a `-built` branch ('true') or release the pushed commit as is ('false'). Inferred from the project type when empty."
+    required: false
+    default: ''
   draft:
     description: 'Specify whether to create a draft release.'
     required: false
@@ -53,6 +57,11 @@ inputs:
     required: false
     default: ''
 
+outputs:
+  project-type:
+    description: 'The detected project type: wordpress-plugin, composer-library, github-action or unknown.'
+    value: ${{ steps.detect-project.outputs.type }}
+
 runs:
   using: 'composite'
   steps:
@@ -60,6 +69,90 @@ runs:
       with:
         fetch-depth: 0
         token: ${{ inputs.github-token || github.token }}
+
+    - name: Detect project type
+      shell: bash
+      id: detect-project
+      env:
+        BUILT_BRANCH_INPUT: '${{ inputs.built-branch }}'
+        PLUGIN_FILE: '${{ inputs.plugin-file }}'
+      run: |
+        has-plugin-header() {
+          local file
+          for file in "$PLUGIN_FILE" "$(basename "$(pwd)").php" plugin.php; do
+            # WordPress only reads headers from the first 8 KB of the file.
+            if [ -n "$file" ] && [ -f "$file" ] && grep -q "Plugin Name:" <(head -c 8192 "$file"); then
+              return 0
+            fi
+          done
+          return 1
+        }
+
+        COMPOSER_TYPE=""
+        if [ -f composer.json ]; then
+          COMPOSER_TYPE=$(jq -r '.type // empty' composer.json 2>/dev/null || true)
+        fi
+
+        if [ -f action.yml ] || [ -f action.yaml ]; then
+          PROJECT_TYPE="github-action"
+        elif [ "$COMPOSER_TYPE" = "wordpress-plugin" ]; then
+          PROJECT_TYPE="wordpress-plugin"
+        elif [ -n "$COMPOSER_TYPE" ] && [ "$COMPOSER_TYPE" != "project" ] && [[ "$COMPOSER_TYPE" != wordpress-* ]]; then
+          PROJECT_TYPE="composer-library"
+        elif has-plugin-header; then
+          PROJECT_TYPE="wordpress-plugin"
+        elif [ -f composer.json ] && [ -z "$COMPOSER_TYPE" ]; then
+          PROJECT_TYPE="composer-library"
+        else
+          PROJECT_TYPE="unknown"
+        fi
+
+        case "$BUILT_BRANCH_INPUT" in
+          true|false)
+            BUILT_BRANCH="$BUILT_BRANCH_INPUT"
+            BUILT_BRANCH_SOURCE="set by the built-branch input"
+            ;;
+          "")
+            case "$PROJECT_TYPE" in
+              github-action|composer-library) BUILT_BRANCH="false" ;;
+              *) BUILT_BRANCH="true" ;;
+            esac
+            BUILT_BRANCH_SOURCE="inferred from the project type"
+            ;;
+          *)
+            echo "::error::The built-branch input must be 'true', 'false' or empty, got '$BUILT_BRANCH_INPUT'."
+            exit 1
+            ;;
+        esac
+
+        if [ "$BUILT_BRANCH" = "true" ]; then
+          RELEASE_FLOW="build, push to a -built branch and release from it"
+        else
+          RELEASE_FLOW="release the pushed commit as is"
+        fi
+
+        LINES=(
+          "Project type:  $PROJECT_TYPE"
+          "Built branch:  $BUILT_BRANCH ($BUILT_BRANCH_SOURCE)"
+          "Release flow:  $RELEASE_FLOW"
+        )
+
+        WIDTH=0
+        for LINE in "${LINES[@]}"; do
+          if (( ${#LINE} > WIDTH )); then
+            WIDTH=${#LINE}
+          fi
+        done
+        BORDER=$(printf '─%.0s' $(seq 1 $((WIDTH + 2))))
+
+        echo "┌${BORDER}┐"
+        for LINE in "${LINES[@]}"; do
+          printf '│ %-*s │\n' "$WIDTH" "$LINE"
+        done
+        echo "└${BORDER}┘"
+
+        echo "type=$PROJECT_TYPE" >> $GITHUB_OUTPUT
+        echo "built-branch=$BUILT_BRANCH" >> $GITHUB_OUTPUT
 
     # Extract data about the project.
     # The format is:
@@ -76,6 +169,7 @@ runs:
       id: extract-version
       env:
         PLUGIN_FILE: '${{ inputs.plugin-file }}'
+        PROJECT_TYPE: '${{ steps.detect-project.outputs.type }}'
       run: |
         PACKAGE_VERSION=""
         PLUGIN_NAME=$(basename $(pwd))
@@ -108,6 +202,16 @@ runs:
 
           if [ "$PACKAGE_VERSION" = "null" ]; then
             PACKAGE_VERSION=""
+          fi
+        fi
+
+        # Plugins are left out so one whose version is 0.0.0 doesn't start releasing from its changelog.
+        if [ -f CHANGELOG.md ] && [ -z "$PACKAGE_VERSION" ] && [[ "$PROJECT_TYPE" == "github-action" || "$PROJECT_TYPE" == "composer-library" ]]; then
+          CHANGELOG_HEADING=$(grep -m 1 -E '^##[[:space:]]+\[?v?[0-9]+\.[0-9]+\.[0-9]+' CHANGELOG.md || true)
+          PACKAGE_VERSION=$(echo "$CHANGELOG_HEADING" | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+[^][:space:]]*' | head -1 || true)
+
+          if [ -n "$PACKAGE_VERSION" ]; then
+            echo "Using version from CHANGELOG.md: $PACKAGE_VERSION"
           fi
         fi
 
@@ -223,7 +327,7 @@ runs:
         echo "value=$PHP_VERSION" >> $GITHUB_OUTPUT
 
     - name: Extract Node version from package.json
-      if: steps.extract-has-node-assets.outputs.value == 'true' && inputs.skip-npm-install != 'true'
+      if: steps.detect-project.outputs.built-branch == 'true' && steps.extract-has-node-assets.outputs.value == 'true' && inputs.skip-npm-install != 'true'
       id: extract-node-version
       shell: bash
       env:
@@ -343,7 +447,7 @@ runs:
         fi
 
     - name: Composer Install
-      if: inputs.skip-composer-install != 'true'
+      if: steps.detect-project.outputs.built-branch == 'true' && inputs.skip-composer-install != 'true'
       uses: alleyinteractive/action-test-php@develop
       with:
         install-command: 'composer install --prefer-dist --no-interaction --no-progress --no-dev --optimize-autoloader'
@@ -365,7 +469,7 @@ runs:
 
     - name: NPM Install and Build
       uses: alleyinteractive/action-test-node@develop
-      if: steps.extract-has-node-assets.outputs.value == 'true' && inputs.skip-npm-install != 'true'
+      if: steps.detect-project.outputs.built-branch == 'true' && steps.extract-has-node-assets.outputs.value == 'true' && inputs.skip-npm-install != 'true'
       with:
         build-command: '${{ inputs.build-command }}'
         node-version: '${{ steps.extract-node-version.outputs.value }}'
@@ -373,7 +477,7 @@ runs:
         skip-test: 'true'
 
     - name: Push to ${{ steps.extract-branch.outputs.value }}-built branch
-      if: steps.extract-is-built-branch.outputs.value == 'false' && steps.extract-branch.outputs.value != 'false' && github.repository != 'alleyinteractive/create-wordpress-plugin'
+      if: steps.detect-project.outputs.built-branch == 'true' && steps.extract-is-built-branch.outputs.value == 'false' && steps.extract-branch.outputs.value != 'false' && github.repository != 'alleyinteractive/create-wordpress-plugin'
       shell: bash
       env:
         CURRENT_BRANCH: '${{ steps.extract-branch.outputs.value }}'
@@ -416,12 +520,19 @@ runs:
         DRAFT_RELEASE: '${{ inputs.draft }}'
         PACKAGE_VERSION: '${{ steps.extract-version.outputs.value }}'
         RELEASE_NOTES: ${{ inputs.release-notes }}
+        USE_BUILT_BRANCH: '${{ steps.detect-project.outputs.built-branch }}'
       run: |
         echo "USE_CHANGELOG_NOTES: $USE_CHANGELOG_NOTES"
         echo "PREVIOUS_TAG_VERSION: $PREVIOUS_TAG_VERSION"
         echo "DRAFT_RELEASE: $DRAFT_RELEASE"
 
-        RELEASE_ARGS=("$VERSION_TAG" --target "$BUILT_BRANCH" -t "$VERSION_TAG")
+        if [[ "$USE_BUILT_BRANCH" == "true" ]]; then
+          RELEASE_TARGET="$BUILT_BRANCH"
+        else
+          RELEASE_TARGET="$GITHUB_SHA"
+        fi
+
+        RELEASE_ARGS=("$VERSION_TAG" --target "$RELEASE_TARGET" -t "$VERSION_TAG")
 
         if [[ "$DRAFT_RELEASE" == "true" ]]; then
           RELEASE_ARGS+=(-d)
