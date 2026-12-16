@@ -1,9 +1,8 @@
 #!/usr/bin/env bats
 
-ACTION_FILE="$BATS_TEST_DIRNAME/../action.yml"
+SCRIPT="$BATS_TEST_DIRNAME/../scripts/extract-version.sh"
 
 setup() {
-  yq '.runs.steps[] | select(.id == "extract-version") | .run' "$ACTION_FILE" > "$BATS_TEST_TMPDIR/extract-version.sh"
 
   PROJECT_DIR="$BATS_TEST_TMPDIR/my-project"
   mkdir -p "$PROJECT_DIR"
@@ -14,7 +13,7 @@ setup() {
 }
 
 extracted_version() {
-  (cd "$PROJECT_DIR" && bash -eo pipefail "$BATS_TEST_TMPDIR/extract-version.sh" > /dev/null) &&
+  (cd "$PROJECT_DIR" && bash "$SCRIPT" > /dev/null) &&
     grep '^value=' "$GITHUB_OUTPUT" | cut -d= -f2-
 }
 

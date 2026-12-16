@@ -1,9 +1,8 @@
 #!/usr/bin/env bats
 
-ACTION_FILE="$BATS_TEST_DIRNAME/../action.yml"
+SCRIPT="$BATS_TEST_DIRNAME/../scripts/detect-project.sh"
 
 setup() {
-  yq '.runs.steps[] | select(.id == "detect-project") | .run' "$ACTION_FILE" > "$BATS_TEST_TMPDIR/detect-project.sh"
 
   PROJECT_DIR="$BATS_TEST_TMPDIR/my-project"
   mkdir -p "$PROJECT_DIR"
@@ -14,7 +13,7 @@ setup() {
 }
 
 detect() {
-  run bash -c "cd '$PROJECT_DIR' && bash -eo pipefail '$BATS_TEST_TMPDIR/detect-project.sh'"
+  run bash -c "cd '$PROJECT_DIR' && bash '$SCRIPT'"
 }
 
 output_value() {

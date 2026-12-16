@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
 
 ACTION_FILE="$BATS_TEST_DIRNAME/../action.yml"
+SCRIPT="$BATS_TEST_DIRNAME/../scripts/create-release.sh"
 
 setup() {
-  yq '.runs.steps[] | select(.id == "create-release") | .run' "$ACTION_FILE" > "$BATS_TEST_TMPDIR/create-release.sh"
 
   mkdir -p "$BATS_TEST_TMPDIR/bin"
   cat > "$BATS_TEST_TMPDIR/bin/gh" <<'EOF'
@@ -45,7 +45,7 @@ EOF
 }
 
 create_release() {
-  run bash "$BATS_TEST_TMPDIR/create-release.sh"
+  run bash "$SCRIPT"
   [ "$status" -eq 0 ]
 }
 

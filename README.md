@@ -192,6 +192,10 @@ For example, to link to the changelog instead of copying it:
 
 - The detected project type: `wordpress-plugin`, `composer-library`, `github-action` or `unknown`.
 
+## Development
+
+The logic for each step lives in `scripts/`, which `action.yml` runs. CI runs [ShellCheck](https://www.shellcheck.net/) on those scripts and on the inline steps left in `action.yml`, and runs the [Bats](https://github.com/bats-core/bats-core) tests in `tests/`. Locally, run `shellcheck scripts/*.sh` and `bats tests`.
+
 ## Changelog
 
 Please see [CHANGELOG](CHANGELOG.md) for more information on what has changed
